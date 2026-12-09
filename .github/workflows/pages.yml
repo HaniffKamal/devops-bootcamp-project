@@ -1,5 +1,5 @@
 # Dokumentasi: README.md published to GitHub Pages via Actions,
-# Bonus: "Pages guna domain sendiri" → docs.haniffkamal.com (CNAME, DNS-only in Cloudflare).
+# Bonus: "Pages guna domain sendiri" → docs.haniffkamal.my (CNAME, DNS-only in Cloudflare).
 name: Publish docs to GitHub Pages
 
 on:
@@ -47,7 +47,7 @@ jobs:
           description: Terraform + Ansible + Docker + Prometheus/Grafana + Cloudflare on AWS
           theme: minima
           YML
-          echo "docs.haniffkamal.com" > site/CNAME
+          echo "docs.haniffkamal.my" > site/CNAME
 
       - uses: actions/configure-pages@v6
 

@@ -16,11 +16,4 @@ locals {
   web_fqdn        = "web.${var.domain}"
   monitoring_fqdn = "monitoring.${var.domain}"
   docs_fqdn       = "docs.${var.domain}"
-
-  # Token format used by `cloudflared tunnel run --token`
-  tunnel_token = base64encode(jsonencode({
-    a = local.cf_account_id
-    t = cloudflare_zero_trust_tunnel_cloudflared.monitoring.id
-    s = random_bytes.tunnel_secret.base64
-  }))
 }

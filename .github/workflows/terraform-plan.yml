@@ -46,8 +46,6 @@ jobs:
 
       - name: terraform plan
         id: plan
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_READONLY }}
         # -lock=false: the plan role is read-only and cannot write the S3 lock file
         run: |
           set +e

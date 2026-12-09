@@ -25,7 +25,7 @@ services:
       - prometheus
     env_file: .env
     environment:
-      GF_SERVER_ROOT_URL: https://monitoring.haniffkamal.com
+      GF_SERVER_ROOT_URL: https://monitoring.haniffkamal.my
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
       GF_USERS_ALLOW_SIGN_UP: "false"
