@@ -135,4 +135,4 @@ jobs:
             echo "::error::Deploy failed with status $status"
             exit 1
           fi
-          echo "Deployed ${TAG} → https://web.haniffkamal.com" >> "$GITHUB_STEP_SUMMARY"
+          echo "Deployed ${TAG} → https://web.haniffkamal.my" >> "$GITHUB_STEP_SUMMARY"

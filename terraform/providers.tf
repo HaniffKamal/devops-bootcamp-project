@@ -6,10 +6,6 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 6.72"
     }
-    cloudflare = {
-      source  = "cloudflare/cloudflare"
-      version = "~> 5.0"
-    }
     local = {
       source  = "hashicorp/local"
       version = "~> 2.9"
@@ -43,7 +39,7 @@ provider "aws" {
   }
 }
 
-# Reads CLOUDFLARE_API_TOKEN from the environment — never put the token in code.
-provider "cloudflare" {}
+# Cloudflare (DNS records, SSL/TLS Flexible, the tunnel) is set up by hand in the Cloudflare
+# dashboard, as in lessons cloudflare1-2 / terraform3. Terraform needs no Cloudflare token.
 
 data "aws_caller_identity" "current" {}

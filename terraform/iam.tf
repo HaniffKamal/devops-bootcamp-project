@@ -142,3 +142,48 @@ resource "aws_iam_role_policy" "controller" {
 }
 
 # ---------- Monitoring: nothing extra (SSM core only). Secrets are pushed in by Ansible. ----------
+
+# ---------- Web + monitoring: explicit deny on the project secrets ----------
+# AmazonSSMManagedInstanceCore allows ssm:GetParameter(s) on "*", and the AWS-managed aws/ssm
+# key lets any principal in the account decrypt through SSM. Without this deny, the web and
+# monitoring servers could read the tunnel token and Grafana password. Only the controller
+# (Ansible) may read /devops-bootcamp/final-project-<nama>/* (bonus: "IAM least privilege setiap server").
+locals {
+  denied_param_paths = {
+    web        = [local.ssm_prefix]
+    monitoring = [local.ssm_prefix]
+  }
+}
+
+data "aws_iam_policy_document" "deny_params" {
+  for_each = local.denied_param_paths
+
+  statement {
+    sid     = "DenyReadParameters"
+    effect  = "Deny"
+    actions = ["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParametersByPath", "ssm:GetParameterHistory"]
+    resources = flatten([for p in each.value : [
+      "arn:aws:ssm:${var.aws_region}:${local.account_id}:parameter${p}",
+      "arn:aws:ssm:${var.aws_region}:${local.account_id}:parameter${p}/*",
+    ]])
+  }
+  statement {
+    sid       = "DenyDecryptParameters"
+    effect    = "Deny"
+    actions   = ["kms:Decrypt"]
+    resources = ["*"]
+    condition {
+      test     = "StringLike"
+      variable = "kms:EncryptionContext:PARAMETER_ARN"
+      values   = [for p in each.value : "arn:aws:ssm:*:*:parameter${p}/*"]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "deny_params" {
+  for_each = local.denied_param_paths
+
+  name   = "deny-parameter-reads"
+  role   = aws_iam_role.this[each.key].id
+  policy = data.aws_iam_policy_document.deny_params[each.key].json
+}

@@ -1,14 +1,9 @@
 # Secrets live in SSM Parameter Store (SecureString), never in Git.
+# The Cloudflare tunnel token (<ssm_prefix>/tunnel-token) is NOT managed here: the tunnel is
+# created by hand in the Cloudflare dashboard and its token stored with `aws ssm put-parameter`.
 resource "random_password" "grafana_admin" {
   length  = 24
   special = false
-}
-
-resource "aws_ssm_parameter" "tunnel_token" {
-  name        = "${local.ssm_prefix}/tunnel-token"
-  description = "Cloudflare Tunnel token for cloudflared on the monitoring server"
-  type        = "SecureString"
-  value       = local.tunnel_token
 }
 
 resource "aws_ssm_parameter" "grafana_admin_password" {

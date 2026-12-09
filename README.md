@@ -9,9 +9,9 @@ CI/CD runs on **GitHub Actions** with OIDC (no AWS keys stored in GitHub).
 
 | What | URL | How it is served |
 |---|---|---|
-| Web app | <https://web.haniffkamal.com> | Cloudflare proxy (SSL Flexible) → Elastic IP → nginx container on port 80 |
-| Monitoring (Grafana) | <https://monitoring.haniffkamal.com> | Cloudflare Tunnel → `grafana:3000` (no inbound port on the server) |
-| Documentation (this README) | <https://docs.haniffkamal.com> | GitHub Pages, deployed by GitHub Actions, custom domain |
+| Web app | <https://web.haniffkamal.my> | Cloudflare proxy (SSL Flexible) → Elastic IP → nginx container on port 80 |
+| Monitoring (Grafana) | <https://monitoring.haniffkamal.my> | Cloudflare Tunnel → `grafana:3000` (no inbound port on the server) |
+| Documentation (this README) | <https://docs.haniffkamal.my> | GitHub Pages, deployed by GitHub Actions, custom domain |
 
 ## Architecture
 
@@ -19,9 +19,9 @@ CI/CD runs on **GitHub Actions** with OIDC (no AWS keys stored in GitHub).
                          Internet / users
                                 │
                     ┌───────────▼────────────┐
-                    │       Cloudflare        │  web.haniffkamal.com  (A → EIP, proxied, SSL Flexible)
-                    │  DNS + proxy + Tunnel   │  monitoring.haniffkamal.com (CNAME → tunnel)
-                    └─────┬─────────────▲─────┘  docs.haniffkamal.com (CNAME → GitHub Pages)
+                    │       Cloudflare        │  web.haniffkamal.my  (A → EIP, proxied, SSL Flexible)
+                    │  DNS + proxy + Tunnel   │  monitoring.haniffkamal.my (CNAME → tunnel)
+                    └─────┬─────────────▲─────┘  docs.haniffkamal.my (CNAME → GitHub Pages)
               HTTP :80    │             │ outbound-only tunnel
 ┌─ AWS ap-southeast-1 ────┼─────────────┼──────────────────────────────────────────────┐
 │ devops-vpc 10.0.0.0/24  │             │                                              │
@@ -57,7 +57,6 @@ SSH key pairs. Humans and Ansible reach every server through AWS Systems Manager
 │   ├── ec2.tf           # 3 servers, fixed private IPs, EIP for web
 │   ├── iam.tf           # one least-privilege role per server (+ SSM core)
 │   ├── ecr.tf ssm.tf    # private ECR repo, SSM file-transfer bucket, SSM parameters
-│   ├── cloudflare.tf    # DNS records, tunnel, SSL mode
 │   ├── github-oidc.tf   # GitHub Actions OIDC roles (deploy / read-only plan)
 │   └── inventory.tf     # writes ansible/inventory.ini from real instance IDs
 ├── ansible/
@@ -71,12 +70,12 @@ SSH key pairs. Humans and Ansible reach every server through AWS Systems Manager
 ## Step-by-step
 
 ### 0. Prerequisites
-AWS CLI v2 + Session Manager plugin, Terraform ≥ 1.15, a Cloudflare zone (`haniffkamal.com`) and an API
-token with *Zone:DNS:Edit, Zone:Zone Settings:Edit, Zone:Zone:Read, Account:Cloudflare Tunnel:Edit*.
+AWS CLI v2 + Session Manager plugin, Terraform ≥ 1.15, and the domain `haniffkamal.my` on Cloudflare.
+Cloudflare (DNS, SSL/TLS and the tunnel) is configured in the Cloudflare dashboard (step 5), so Terraform
+needs no Cloudflare token.
 
 ```bash
 export AWS_REGION=ap-southeast-1
-export CLOUDFLARE_API_TOKEN=...   # never committed
 ```
 
 ### 1. Remote state bucket (Terraform backend)
@@ -94,7 +93,7 @@ terraform apply
 terraform output
 ```
 Terraform creates the VPC, both security groups, the three servers with fixed IPs, the IAM roles,
-the ECR repository, the Cloudflare records and tunnel, the GitHub OIDC roles, and writes
+the ECR repository, the SSM parameters, the GitHub OIDC roles, and writes
 `ansible/inventory.ini`. The controller's user-data installs Ansible and clones this repository.
 
 ### 3. Configure servers from the Ansible controller (not from the laptop)
@@ -108,7 +107,8 @@ ansible-playbook playbooks/site.yml    # 1st run: changes
 ansible-playbook playbooks/site.yml    # 2nd run: changed=0 → idempotent
 ```
 The controller connects to the targets with the `amazon.aws.aws_ssm` connection plugin, so Ansible
-works without port 22.
+works without port 22. `monitoring.yml` reads the Cloudflare tunnel token from SSM, so create the
+tunnel (step 5) before the first run.
 
 What `site.yml` does:
 1. **docker.yml**: installs Docker with the `geerlingguy.docker` role on the web server and the controller (monitoring.yml applies the same role on the monitoring server, so all three servers run Docker), and sets up the ECR credential helper so the IAM role is used for ECR login.
@@ -121,12 +121,23 @@ What `site.yml` does:
 * Prometheus scrapes `10.0.0.5:9100` (CPU, memory, disk from node_exporter). Port 9100 only accepts traffic from `10.0.0.136/32`.
 * `prometheus.yaml` is bind-mounted into the Prometheus container, and Grafana data is kept in the `grafana-data` volume.
 * Grafana is provisioned with a Prometheus data source and the *Web Server — Node Overview* dashboard. The exported dashboard JSON is in [`docs/grafana/`](docs/grafana/).
-* Grafana has no public port. It is reachable only through the Cloudflare Tunnel at monitoring.haniffkamal.com.
+* Grafana has no public port. It is reachable only through the Cloudflare Tunnel at monitoring.haniffkamal.my.
 
-### 5. Cloudflare
-* `web` A record → Elastic IP, proxied. SSL/TLS mode is **Flexible**: visitors use HTTPS to Cloudflare, and Cloudflare uses HTTP to the origin on port 80.
-* `monitoring` CNAME → `<tunnel-id>.cfargotunnel.com`. The tunnel is outbound-only, so no inbound port is opened.
-* `docs` CNAME → `haniffkamal.github.io`. It is DNS-only so GitHub can issue the Pages certificate.
+### 5. Cloudflare (dashboard)
+* **SSL/TLS → Overview → Flexible**: visitors use HTTPS to Cloudflare, and Cloudflare uses HTTP to the origin on port 80.
+* **DNS:** `web` A record → the Elastic IP (`terraform output web_public_ip`), proxied.
+* **Tunnel:** Zero Trust → Networks → Tunnels → create a *Cloudflared* tunnel `devops-monitoring-haniffkamal`.
+  Its token is stored in SSM (never in Git) and read by `monitoring.yml`, which runs `cloudflared` as a container next to Grafana:
+  ```bash
+  aws ssm put-parameter \
+    --name /devops-bootcamp/final-project-haniffkamal/tunnel-token \
+    --type SecureString \
+    --value '<TUNNEL_TOKEN>' \
+    --region ap-southeast-1
+  ```
+  Public hostname `monitoring.haniffkamal.my` → service `HTTP` `grafana:3000`. Cloudflare creates the
+  `monitoring` CNAME → `<tunnel-id>.cfargotunnel.com` itself. The tunnel is outbound-only, so no inbound port is opened.
+* **DNS:** `docs` CNAME → `haniffkamal.github.io`, DNS only, so GitHub can issue the Pages certificate.
 
 ### 6. CI/CD (GitHub Actions)
 
@@ -135,10 +146,10 @@ What `site.yml` does:
 | `ci.yml` | PR + push to main | `terraform fmt -check` + `validate`, `yamllint`, `ansible-lint`, playbook syntax check, `hadolint`, app tests |
 | `terraform-plan.yml` | PR to main | Runs `terraform plan` with a read-only OIDC role and posts the plan as a PR comment. This is a required status check (**plan gate**). |
 | `build-push-deploy.yml` | push to main (`app/**`, `ansible/**`) | Builds the image and pushes `:<sha>` and `:latest` to ECR. Then uses SSM Run Command to ask the controller to run `web.yml` with the new tag. |
-| `pages.yml` | push to main (`README.md`, `docs/**`) | Publishes this README to GitHub Pages at docs.haniffkamal.com |
+| `pages.yml` | push to main (`README.md`, `docs/**`) | Publishes this README to GitHub Pages at docs.haniffkamal.my |
 
-Repository settings used: secrets `CLOUDFLARE_API_TOKEN_READONLY`; variables `AWS_PLAN_ROLE_ARN`,
-`AWS_DEPLOY_ROLE_ARN`, `CONTROLLER_INSTANCE_ID`. The branch ruleset on `main` requires the CI and
+Repository variables used: `AWS_PLAN_ROLE_ARN`, `AWS_DEPLOY_ROLE_ARN`, `CONTROLLER_INSTANCE_ID`
+(no stored secrets: AWS access is through OIDC). The branch ruleset on `main` requires the CI and
 Terraform plan checks.
 
 ## Security design
@@ -147,8 +158,9 @@ Terraform plan checks.
   * web: SSM core plus ECR *pull* on one repository;
   * controller: SSM core, `ssm:StartSession` on the two target instances only, the transfer bucket, its own SSM parameters, and ECR push/pull on one repository;
   * monitoring: SSM core only.
+  * web and monitoring are explicitly denied the project's SSM parameters, so only the controller can read the secrets.
 * **No long-lived AWS keys in GitHub.** Workflows use OIDC roles. The deploy role only works from `main`, and the plan role only works on pull requests.
-* **Secrets** (tunnel token, Grafana admin password) are stored in SSM Parameter Store as SecureString and read by Ansible at run time. They are never committed.
+* **Secrets** are stored in SSM Parameter Store as SecureString and read by Ansible at run time: the Grafana admin password (generated by Terraform) and the tunnel token (from the Cloudflare dashboard). They are never committed.
 * **Terraform state** is kept in a private, versioned, encrypted S3 bucket, with locking through an S3 lock file.
 
 ## Screenshots
@@ -162,7 +174,7 @@ Terraform plan checks.
 | 5 | Ansible run from the controller (SSM session) | ![](docs/screenshots/05-ansible-run1.png) |
 | 6 | Second run `changed=0` (idempotent) | ![](docs/screenshots/06-ansible-idempotent.png) |
 | 7 | Image in private ECR | ![](docs/screenshots/07-ecr.png) |
-| 8 | Web app on https://web.haniffkamal.com | ![](docs/screenshots/08-web.png) |
+| 8 | Web app on https://web.haniffkamal.my | ![](docs/screenshots/08-web.png) |
 | 9 | Cloudflare DNS records | ![](docs/screenshots/09-cloudflare-dns.png) |
 | 10 | Cloudflare SSL/TLS = Flexible | ![](docs/screenshots/10-cloudflare-ssl.png) |
 | 11 | Cloudflare Tunnel healthy | ![](docs/screenshots/11-cloudflare-tunnel.png) |
@@ -175,6 +187,7 @@ Terraform plan checks.
 ## Teardown
 ```bash
 cd terraform && terraform destroy
-# then empty and delete the state bucket (terraform/bootstrap) if no longer needed,
-# and set Cloudflare SSL/TLS back to its previous mode.
+aws ssm delete-parameter --region ap-southeast-1 --name /devops-bootcamp/final-project-haniffkamal/tunnel-token
+# then delete the tunnel and the web/monitoring/docs DNS records in the Cloudflare dashboard,
+# and empty and delete the state bucket (terraform/bootstrap) if no longer needed.
 ```

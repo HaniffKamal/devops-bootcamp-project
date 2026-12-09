@@ -16,7 +16,7 @@ variable "nama" {
 }
 
 variable "domain" {
-  description = "Cloudflare zone (apex domain) you own"
+  description = "Apex domain you own (its DNS is managed by hand in Cloudflare)"
   type        = string
 }
 
