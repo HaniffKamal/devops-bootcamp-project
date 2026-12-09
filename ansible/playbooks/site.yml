@@ -1,0 +1,18 @@
+---
+# One command for everything. Run it from the controller:
+#   cd /opt/devops-bootcamp-project/ansible && ansible-playbook playbooks/site.yml
+# Run it twice: the 2nd run must show changed=0 (idempotent).
+- name: Docker pada web + controller
+  ansible.builtin.import_playbook: docker.yml
+
+- name: Bina dan tolak imej ke ECR
+  ansible.builtin.import_playbook: build-push.yml
+
+- name: Terbit app ke web server
+  ansible.builtin.import_playbook: web.yml
+
+- name: Pasang node_exporter
+  ansible.builtin.import_playbook: node_exporter.yml
+
+- name: Naikkan stack pemantauan
+  ansible.builtin.import_playbook: monitoring.yml

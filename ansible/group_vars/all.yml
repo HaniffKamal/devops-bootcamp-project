@@ -1,0 +1,15 @@
+---
+# Values shared by every play. Infra values (ecr_repo_url, ssm_prefix, ...) come from
+# inventory.ini, which Terraform generates.
+app_callsign: HaniffKamal
+app_container_name: ship
+
+# Registry host only, e.g. <account-id>.dkr.ecr.ap-southeast-1.amazonaws.com
+ecr_registry: "{{ ecr_repo_url.split('/') | first }}"
+
+# Image tag = short git SHA of the repo checkout on the controller.
+# CI overrides it with: -e app_image_tag=<sha7>
+app_image_tag: "{{ lookup('ansible.builtin.pipe', 'git -C ' ~ playbook_dir ~ '/../.. rev-parse --short=7 HEAD') }}"
+
+# Docker credential store for root (used by both build-push and web)
+docker_config_dir: /root/.docker

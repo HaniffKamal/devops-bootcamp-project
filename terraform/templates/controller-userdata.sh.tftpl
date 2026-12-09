@@ -1,0 +1,51 @@
+#!/bin/bash
+# First-boot setup for the Ansible controller (runs once via cloud-init).
+set -euxo pipefail
+export HOME=/root
+export DEBIAN_FRONTEND=noninteractive
+
+# t3.micro has 1 GiB RAM — add swap so ansible + docker build don't OOM
+if [ ! -f /swapfile ]; then
+  fallocate -l 2G /swapfile
+  chmod 600 /swapfile
+  mkswap /swapfile
+  swapon /swapfile
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+
+apt-get update -y
+apt-get install -y git unzip curl jq python3-venv python3-pip python3-requests
+
+# AWS CLI v2
+if ! command -v aws >/dev/null 2>&1; then
+  curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
+  unzip -q /tmp/awscliv2.zip -d /tmp
+  /tmp/aws/install
+  rm -rf /tmp/aws /tmp/awscliv2.zip
+fi
+
+# Session Manager plugin — required by the amazon.aws.aws_ssm connection plugin
+if ! command -v session-manager-plugin >/dev/null 2>&1; then
+  curl -fsSL "https://s3.amazonaws.com/session-manager-downloads/plugin/latest/ubuntu_64bit/session-manager-plugin.deb" -o /tmp/session-manager-plugin.deb
+  dpkg -i /tmp/session-manager-plugin.deb
+  rm -f /tmp/session-manager-plugin.deb
+fi
+
+# Ansible in its own virtualenv (pinned), with boto3 for the AWS collections
+python3 -m venv /opt/ansible-venv
+/opt/ansible-venv/bin/pip install --upgrade pip
+/opt/ansible-venv/bin/pip install "ansible-core==2.20.1" boto3 botocore requests jmespath
+for bin in ansible ansible-playbook ansible-galaxy ansible-inventory ansible-config ansible-doc; do
+  ln -sf "/opt/ansible-venv/bin/$bin" "/usr/local/bin/$bin"
+done
+
+# Project repo (public) — playbooks are run from here, never from the laptop
+if [ ! -d /opt/devops-bootcamp-project/.git ]; then
+  git clone "${repo_url}" /opt/devops-bootcamp-project || echo "clone failed — run it manually later"
+fi
+if [ -d /opt/devops-bootcamp-project/ansible ]; then
+  cd /opt/devops-bootcamp-project/ansible
+  ansible-galaxy install -r requirements.yml || true
+fi
+
+echo "controller bootstrap done" > /var/log/controller-bootstrap.done

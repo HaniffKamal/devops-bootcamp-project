@@ -1,0 +1,80 @@
+---
+# Rubric: "Ansible hantar compose file ke monitoring server"
+- name: Naikkan stack pemantauan
+  hosts: monitoring
+  become: true
+  vars:
+    docker_users:
+      - ubuntu
+    stack_dir: /opt/monitoring
+    files_dir: "{{ playbook_dir }}/../files/monitoring"
+  roles:
+    - geerlingguy.docker
+  tasks:
+    - name: Pasang python3-requests untuk modul community.docker
+      ansible.builtin.apt:
+        name: python3-requests
+        state: present
+
+    - name: Cipta folder stack
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - "{{ stack_dir }}"
+        - "{{ stack_dir }}/grafana/provisioning/datasources"
+        - "{{ stack_dir }}/grafana/provisioning/dashboards"
+        - "{{ stack_dir }}/grafana/dashboards"
+
+    # Secrets live in SSM Parameter Store (written by Terraform); the controller reads them.
+    - name: Hantar .env (token tunnel + kata laluan Grafana)
+      ansible.builtin.copy:
+        dest: "{{ stack_dir }}/.env"
+        owner: root
+        group: root
+        mode: "0600"
+        content: |
+          TUNNEL_TOKEN={{ lookup('amazon.aws.ssm_parameter', ssm_prefix ~ '/tunnel-token', region=aws_region) }}
+          GF_SECURITY_ADMIN_PASSWORD={{ lookup('amazon.aws.ssm_parameter', ssm_prefix ~ '/grafana-admin-password', region=aws_region) }}
+      no_log: true
+      notify: Mula semula stack
+
+    - name: Hantar compose.yaml
+      ansible.builtin.copy:
+        src: "{{ files_dir }}/compose.yaml"
+        dest: "{{ stack_dir }}/compose.yaml"
+        mode: "0644"
+      notify: Mula semula stack
+
+    - name: Hantar prometheus.yaml
+      ansible.builtin.copy:
+        src: "{{ files_dir }}/prometheus.yaml"
+        dest: "{{ stack_dir }}/prometheus.yaml"
+        mode: "0644"
+      notify: Mula semula stack
+
+    - name: Hantar provisioning dan dashboard Grafana
+      ansible.builtin.copy:
+        src: "{{ files_dir }}/grafana/{{ item }}"
+        dest: "{{ stack_dir }}/grafana/{{ item }}"
+        mode: "0644"
+      loop:
+        - provisioning/datasources/prometheus.yaml
+        - provisioning/dashboards/provider.yaml
+        - dashboards/web-node.json
+      notify: Mula semula stack
+
+    - name: Naikkan container
+      community.docker.docker_compose_v2:
+        project_src: "{{ stack_dir }}"
+        state: present
+        pull: missing
+
+  handlers:
+    - name: Mula semula stack
+      community.docker.docker_compose_v2:
+        project_src: "{{ stack_dir }}"
+        state: restarted

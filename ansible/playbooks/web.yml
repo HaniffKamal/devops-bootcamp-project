@@ -1,0 +1,26 @@
+---
+# Rubric: "Container aplikasi berjalan (port 80)"
+- name: Terbit app ke web server
+  hosts: web
+  become: true
+  environment:
+    DOCKER_CONFIG: "{{ docker_config_dir }}"
+  tasks:
+    - name: Jalankan container app dari ECR
+      community.docker.docker_container:
+        name: "{{ app_container_name }}"
+        image: "{{ ecr_repo_url }}:{{ app_image_tag }}"
+        pull: missing
+        state: started
+        restart_policy: unless-stopped
+        published_ports:
+          - "80:80"
+
+    - name: Tunggu app balas pada port 80
+      ansible.builtin.uri:
+        url: http://localhost/
+        status_code: 200
+      register: app_http
+      retries: 10
+      delay: 3
+      until: app_http.status == 200

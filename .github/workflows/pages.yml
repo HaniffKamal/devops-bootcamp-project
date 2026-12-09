@@ -1,0 +1,69 @@
+# Dokumentasi: README.md published to GitHub Pages via Actions,
+# Bonus: "Pages guna domain sendiri" → docs.haniffkamal.com (CNAME, DNS-only in Cloudflare).
+name: Publish docs to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "README.md"
+      - "docs/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Stage site from README.md + screenshots
+        run: |
+          set -euo pipefail
+          mkdir -p site/docs
+          {
+            echo '---'
+            echo 'layout: default'
+            echo 'title: DevOps Bootcamp Final Project — HaniffKamal'
+            echo '---'
+            echo '{% raw %}'
+            cat README.md
+            echo
+            echo '{% endraw %}'
+          } > site/index.md
+          if [ -d docs/screenshots ]; then cp -r docs/screenshots site/docs/; fi
+          if [ -d docs/grafana ]; then cp -r docs/grafana site/docs/; fi
+          cat > site/_config.yml <<'YML'
+          title: DevOps Bootcamp Final Project
+          description: Terraform + Ansible + Docker + Prometheus/Grafana + Cloudflare on AWS
+          theme: minima
+          YML
+          echo "docs.haniffkamal.com" > site/CNAME
+
+      - uses: actions/configure-pages@v6
+
+      - uses: actions/jekyll-build-pages@v1
+        with:
+          source: ./site
+          destination: ./_site
+
+      - uses: actions/upload-pages-artifact@v5
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

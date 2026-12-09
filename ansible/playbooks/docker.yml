@@ -1,0 +1,18 @@
+---
+# Rubric: "Pasang Docker guna role geerlingguy.docker"
+- name: Pasang Docker
+  hosts: web:local
+  become: true
+  vars:
+    docker_users:
+      - ubuntu
+  roles:
+    - geerlingguy.docker
+  tasks:
+    - name: Pasang python3-requests untuk modul community.docker
+      ansible.builtin.apt:
+        name: python3-requests
+        state: present
+
+    - name: Sediakan login ECR melalui IAM role
+      ansible.builtin.include_tasks: tasks/ecr-credential-helper.yml
