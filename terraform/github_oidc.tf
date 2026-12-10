@@ -25,8 +25,14 @@ module "github_deploy_iam" {
   create_instance_profile = false
 
   enable_github_oidc = true
-  oidc_subjects      = ["HaniffKamal/devops-bootcamp-project:ref:refs/heads/main"]
-  oidc_audiences     = ["sts.amazonaws.com"]
+  # GitHub sends the immutable subject form with the owner/repo numeric IDs:
+  # repo:HaniffKamal@129153396/devops-bootcamp-project@1488674599:ref:refs/heads/main
+  # Keep the plain form too, so the trust survives either token format.
+  oidc_subjects = [
+    "HaniffKamal@129153396/devops-bootcamp-project@1488674599:ref:refs/heads/main",
+    "HaniffKamal/devops-bootcamp-project:ref:refs/heads/main",
+  ]
+  oidc_audiences = ["sts.amazonaws.com"]
 
   create_inline_policy = true
   inline_policy_permissions = {
