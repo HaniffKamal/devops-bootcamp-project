@@ -21,6 +21,12 @@ variable "domain" {
   default     = "haniffkamal.my"
 }
 
+variable "ssm_prefix" {
+  description = "SSM Parameter Store prefix for the project secrets"
+  type        = string
+  default     = "/devops-bootcamp/final-project-haniffkamal"
+}
+
 # ------------------------------------------------------------------------------
 # Compute
 # ------------------------------------------------------------------------------

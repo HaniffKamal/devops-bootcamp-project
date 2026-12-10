@@ -1,0 +1,62 @@
+#!/bin/bash
+# ==============================================================================
+# First-boot setup for the Ansible controller (runs once via cloud-init)
+# ==============================================================================
+# Bootstrap layer only: Ansible, AWS CLI, SSM plugin, the SSH key from SSM and
+# the repo clone. Everything else is configured by Ansible (ansible/playbook.yaml).
+set -euxo pipefail
+export HOME=/root
+export DEBIAN_FRONTEND=noninteractive
+
+# ---- 1. Base packages --------------------------------------------------------
+apt-get update -y
+apt-get install -y git unzip curl jq python3-venv python3-pip python3-requests
+
+# ---- 2. AWS CLI v2 -----------------------------------------------------------
+if ! command -v aws >/dev/null 2>&1; then
+  curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
+  unzip -q /tmp/awscliv2.zip -d /tmp
+  /tmp/aws/install
+  rm -rf /tmp/aws /tmp/awscliv2.zip
+fi
+
+# ---- 3. SSM Session Manager plugin ------------------------------------------
+if ! command -v session-manager-plugin >/dev/null 2>&1; then
+  curl -fsSL "https://s3.amazonaws.com/session-manager-downloads/plugin/latest/ubuntu_64bit/session-manager-plugin.deb" -o /tmp/session-manager-plugin.deb
+  dpkg -i /tmp/session-manager-plugin.deb
+  rm -f /tmp/session-manager-plugin.deb
+fi
+
+# ---- 4. Ansible in its own virtualenv (pinned) -------------------------------
+if [ ! -x /opt/ansible-venv/bin/ansible-playbook ]; then
+  python3 -m venv /opt/ansible-venv
+  /opt/ansible-venv/bin/pip install --upgrade pip
+  /opt/ansible-venv/bin/pip install "ansible-core==2.20.1" boto3 botocore requests jmespath
+fi
+for bin in ansible ansible-playbook ansible-galaxy ansible-inventory ansible-config ansible-doc; do
+  ln -sf "/opt/ansible-venv/bin/$bin" "/usr/local/bin/$bin"
+done
+
+# ---- 5. SSH key for the target servers (read from SSM with the instance role)
+install -d -m 0700 /root/.ssh
+for attempt in 1 2 3; do
+  aws ssm get-parameter \
+    --name "${ssh_private_key_parameter}" \
+    --with-decryption \
+    --region "${aws_region}" \
+    --query Parameter.Value \
+    --output text > /root/.ssh/id_ed25519 && break
+  sleep 10
+done
+chmod 0600 /root/.ssh/id_ed25519
+
+# ---- 6. Project repo + Galaxy content ---------------------------------------
+if [ ! -d /opt/devops-bootcamp-project/.git ]; then
+  git clone "${repo_url}" /opt/devops-bootcamp-project
+fi
+if [ -d /opt/devops-bootcamp-project/ansible ]; then
+  cd /opt/devops-bootcamp-project/ansible
+  ansible-galaxy install -r requirements.yaml || true
+fi
+
+echo "controller bootstrap done" > /var/log/controller-bootstrap.done
