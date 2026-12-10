@@ -1,82 +1,16 @@
 # ==============================================================================
-# Ansible Playbook: Release (build -> push to ECR -> run on the web server)
+# Ansible Playbook: Release (run the image from ECR on the web server)
 # ==============================================================================
-# Play 1 runs on the controller: builds the multi-stage image from app/ and
-# pushes it to private ECR with the controller's IAM role ("Imej dibina dan
-# ditolak ke private ECR, IAM role pada instance").
-# Play 2 runs on the web server: pulls that tag and runs it on port 80
+# The image is built and pushed to private ECR by GitHub Actions
+# (.github/workflows/build-push-deploy.yaml, OIDC — no stored AWS keys).
+# This playbook only pulls that tag and runs it on port 80
 # ("Container aplikasi berjalan (port 80)").
 #
-# Image tag = 7-character git SHA of the controller's checkout. CI overrides it
-# with -e app_image_tag=<sha7> after pushing the image itself.
-# Idempotency: the build is skipped when the tag already exists in ECR, and the
-# container is only recreated when the tag changes, so a re-run is changed=0.
-# Do not `git pull` between the two idempotency runs (new SHA = new tag).
+# Image tag = 7-character git SHA of the controller's checkout. CI passes it
+# with -e app_image_tag=<sha7>; a manual run uses the checkout's SHA.
+# Idempotency: the container is only recreated when the tag changes, so a
+# re-run is changed=0. Do not `git pull` between the two idempotency runs.
 # ==============================================================================
-
-- name: Build and push the app image to private ECR
-  hosts: local
-  become: true
-  gather_facts: false
-
-  environment:
-    DOCKER_CONFIG: /root/.docker
-
-  vars:
-    app_image_tag: "{{ lookup('pipe', 'git -C ' ~ playbook_dir ~ '/.. rev-parse --short=7 HEAD') }}"
-    image_ref: "{{ ecr_repo_url }}:{{ app_image_tag }}"
-
-  tasks:
-    # --------------------------------------------------------------------------
-    # 1. Skip the build when this tag is already in ECR
-    # --------------------------------------------------------------------------
-    - name: Check whether the image tag already exists in ECR
-      command:
-        argv:
-          - aws
-          - ecr
-          - describe-images
-          - --repository-name
-          - "{{ ecr_repo_name }}"
-          - --image-ids
-          - "imageTag={{ app_image_tag }}"
-          - --region
-          - "{{ aws_region }}"
-      register: ecr_tag_check
-      changed_when: false
-      failed_when: false
-
-    # --------------------------------------------------------------------------
-    # 2. Build (multi-stage Dockerfile) and push :<sha7> + :latest
-    # --------------------------------------------------------------------------
-    - name: Build and push when the tag is new
-      when: ecr_tag_check.rc != 0
-      block:
-        - name: Build the app image
-          community.docker.docker_image_build:
-            name: "{{ ecr_repo_url }}"
-            tag: "{{ app_image_tag }}"
-            path: "{{ playbook_dir }}/../app"
-            dockerfile: Dockerfile
-            platform: linux/amd64
-            rebuild: always
-            args:
-              VITE_CALLSIGN: HaniffKamal
-              GIT_SHA: "{{ app_image_tag }}"
-
-        - name: Tag the image as latest
-          community.docker.docker_image_tag:
-            name: "{{ image_ref }}"
-            repository:
-              - "{{ ecr_repo_url }}:latest"
-
-        - name: Push the image to ECR
-          community.docker.docker_image_push:
-            name: "{{ ecr_repo_url }}"
-            tag: "{{ item }}"
-          loop:
-            - "{{ app_image_tag }}"
-            - latest
 
 - name: Run the app container on the web server
   hosts: web
@@ -91,7 +25,7 @@
 
   tasks:
     # --------------------------------------------------------------------------
-    # 3. Start or update the container
+    # 1. Start or update the container
     # --------------------------------------------------------------------------
     - name: Run the app container from ECR on port 80
       community.docker.docker_container:
@@ -104,7 +38,7 @@
           - "80:80"
 
     # --------------------------------------------------------------------------
-    # 4. Post-deployment health gate
+    # 2. Post-deployment health gate
     # --------------------------------------------------------------------------
     - name: Wait for the app to answer on port 80
       uri:

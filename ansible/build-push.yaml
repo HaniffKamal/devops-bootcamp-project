@@ -1,0 +1,78 @@
+# ==============================================================================
+# Ansible Playbook: Manual image build + push to private ECR
+# ==============================================================================
+# Manual use only — normal releases are built and pushed by GitHub Actions
+# (.github/workflows/build-push-deploy.yaml). Run this from the controller to
+# demonstrate the instance-role push for the rubric ("Imej dibina dan ditolak
+# ke private ECR, IAM role pada instance):
+#   cd /opt/devops-bootcamp-project/ansible
+#   ansible-playbook build-push.yaml
+#
+# Image tag = 7-character git SHA of the controller's checkout.
+# Idempotency: the build is skipped when the tag already exists in ECR, so
+# running it after CI pushed the same commit is a quick changed=0 no-op.
+# ==============================================================================
+
+- name: Build and push the app image to private ECR
+  hosts: local
+  become: true
+  gather_facts: false
+
+  environment:
+    DOCKER_CONFIG: /root/.docker
+
+  vars:
+    app_image_tag: "{{ lookup('pipe', 'git -C ' ~ playbook_dir ~ '/.. rev-parse --short=7 HEAD') }}"
+    image_ref: "{{ ecr_repo_url }}:{{ app_image_tag }}"
+
+  tasks:
+    # --------------------------------------------------------------------------
+    # 1. Skip the build when this tag is already in ECR
+    # --------------------------------------------------------------------------
+    - name: Check whether the image tag already exists in ECR
+      command:
+        argv:
+          - aws
+          - ecr
+          - describe-images
+          - --repository-name
+          - "{{ ecr_repo_name }}"
+          - --image-ids
+          - "imageTag={{ app_image_tag }}"
+          - --region
+          - "{{ aws_region }}"
+      register: ecr_tag_check
+      changed_when: false
+      failed_when: false
+
+    # --------------------------------------------------------------------------
+    # 2. Build (multi-stage Dockerfile) and push :<sha7> + :latest
+    # --------------------------------------------------------------------------
+    - name: Build and push when the tag is new
+      when: ecr_tag_check.rc != 0
+      block:
+        - name: Build the app image
+          community.docker.docker_image_build:
+            name: "{{ ecr_repo_url }}"
+            tag: "{{ app_image_tag }}"
+            path: "{{ playbook_dir }}/../app"
+            dockerfile: Dockerfile
+            platform: linux/amd64
+            rebuild: always
+            args:
+              VITE_CALLSIGN: HaniffKamal
+              GIT_SHA: "{{ app_image_tag }}"
+
+        - name: Tag the image as latest
+          community.docker.docker_image_tag:
+            name: "{{ image_ref }}"
+            repository:
+              - "{{ ecr_repo_url }}:latest"
+
+        - name: Push the image to ECR
+          community.docker.docker_image_push:
+            name: "{{ ecr_repo_url }}"
+            tag: "{{ item }}"
+          loop:
+            - "{{ app_image_tag }}"
+            - latest

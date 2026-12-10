@@ -27,6 +27,11 @@ output "ecr_repository_url" {
   value       = aws_ecr_repository.app.repository_url
 }
 
+output "github_deploy_role_arn" {
+  description = "OIDC role assumed by GitHub Actions (repo variable AWS_DEPLOY_ROLE_ARN)"
+  value       = module.github_deploy_iam.arn
+}
+
 output "app_url" {
   description = "Public app URL (Cloudflare proxy, SSL Flexible)"
   value       = "https://web.${var.domain}"
