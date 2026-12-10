@@ -4,8 +4,10 @@
 # devops-web-server         10.0.0.5   public subnet + Elastic IP
 # devops-ansible-controller 10.0.0.135 private subnet
 # devops-monitoring-server  10.0.0.136 private subnet (no public IP)
-# All three get the SSM instance profile ("SSM instance profile pada
-# ketiga-tiga server") and the key pair imported by hand (key_name).
+# All three get their own SSM instance profile ("SSM instance profile pada
+# ketiga-tiga server", IAM least privilege per server). Ansible connects over
+# SSM (amazon.aws.aws_ssm), so the instances have no key pair and port 22 is
+# never used (it stays in the SG because the rubric asks for the rule).
 # Module: terraform-aws-modules/ec2-instance (lessons ansible1/prometheus/grafana).
 # ==============================================================================
 
@@ -31,8 +33,7 @@ module "web_server" {
   private_ip             = "10.0.0.5"
   create_security_group  = false
   vpc_security_group_ids = [module.public_sg.id]
-  iam_instance_profile   = module.ec2_role.instance_profile_name
-  key_name               = var.key_name
+  iam_instance_profile   = aws_iam_instance_profile.this["web"].name
   root_block_device      = { size = 16 }
   create_eip             = true
   eip_tags               = { Name = "devops-web-eip" }
@@ -52,13 +53,11 @@ module "ansible_controller" {
   private_ip             = "10.0.0.135"
   create_security_group  = false
   vpc_security_group_ids = [module.private_sg.id]
-  iam_instance_profile   = module.ec2_role.instance_profile_name
-  key_name               = var.key_name
+  iam_instance_profile   = aws_iam_instance_profile.this["controller"].name
   root_block_device      = { size = 16 }
   user_data = templatefile("${path.module}/templates/controller-userdata.sh.tftpl", {
-    repo_url                  = "https://github.com/HaniffKamal/devops-bootcamp-project.git"
-    ssh_private_key_parameter = "${var.ssm_prefix}/ssh-private-key"
-    aws_region                = var.aws_region
+    repo_url   = "https://github.com/HaniffKamal/devops-bootcamp-project.git"
+    aws_region = var.aws_region
   })
   user_data_replace_on_change = false
 
@@ -77,8 +76,7 @@ module "monitoring_server" {
   private_ip             = "10.0.0.136"
   create_security_group  = false
   vpc_security_group_ids = [module.private_sg.id]
-  iam_instance_profile   = module.ec2_role.instance_profile_name
-  key_name               = var.key_name
+  iam_instance_profile   = aws_iam_instance_profile.this["monitoring"].name
   root_block_device      = { size = 16 }
 
   depends_on = [module.vpc]

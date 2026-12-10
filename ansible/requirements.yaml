@@ -10,6 +10,8 @@ roles:
     version: 8.0.1
 
 collections:
+  - name: amazon.aws            # aws_ssm connection plugin (Ansible over SSM, no port 22)
+    version: 12.1.0
   - name: community.docker      # docker_image_build/tag/push, docker_container, docker_compose_v2
     version: 5.4.1
   - name: community.general     # dependency of prometheus.prometheus
