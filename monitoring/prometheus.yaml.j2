@@ -1,0 +1,23 @@
+# ==============================================================================
+# Prometheus Scrape Configuration: rendered by ansible/monitoring.yaml
+# ==============================================================================
+# web_private_ip comes from the [monitoring:vars] inventory group.
+# devops-public-sg only admits 9100 from 10.0.0.136/32 (this monitoring host),
+# so the scrape stays inside the VPC.
+# ==============================================================================
+
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # node_exporter on the web server: CPU, memory, disk ("Metrik dikumpul dari web server")
+  - job_name: node_exporter
+    static_configs:
+      - targets: ["{{ web_private_ip }}:9100"]
+        labels:
+          server: web
+          instance_name: devops-web-server

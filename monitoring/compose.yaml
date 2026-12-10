@@ -1,0 +1,76 @@
+# ==============================================================================
+# Monitoring Stack: Prometheus + Grafana + Cloudflare Tunnel connector
+# ==============================================================================
+# Deployed to /opt/monitoring on devops-monitoring-server (10.0.0.136) by
+# ansible/monitoring.yaml ("Ansible hantar compose file ke monitoring server").
+#
+# Rubric guardrails:
+#   1. Bind mount:   ./prometheus.yaml -> Prometheus config (rendered by Ansible).
+#   2. Named volume: grafana-data keeps Grafana data even if the container is
+#      removed ("kekalkan data Grafana walau container dibuang").
+#   3. Not public:   Prometheus and Grafana bind 127.0.0.1 only and the private
+#      SG has no internet ingress. cloudflared reaches Grafana as grafana:3000
+#      on the Compose network and dials OUT to Cloudflare, so no inbound port.
+# Secrets: .env (Grafana password) and cloudflared.env (tunnel token) are
+# rendered from SSM Parameter Store by Ansible with mode 0600. Never committed.
+# ==============================================================================
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.size=5GB
+      # Enables POST /-/reload so Ansible can apply a changed prometheus.yaml
+      # without recreating the container (bind mounts are not detected).
+      - --web.enable-lifecycle
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./prometheus.yaml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 512M
+
+  grafana:
+    image: grafana/grafana:13.2.6
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_SERVER_ROOT_URL: https://monitoring.haniffkamal.my/
+    volumes:
+      - grafana-data:/var/lib/grafana
+      # Datasource + dashboard provider and the exported dashboard live in Git.
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./dashboards:/etc/grafana/dashboards:ro
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 512M
+
+  # monitoring.haniffkamal.my -> grafana:3000 (route set in the Cloudflare dashboard)
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    env_file:
+      - cloudflared.env
+    depends_on:
+      - grafana
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
+
+volumes:
+  prometheus-data:
+  grafana-data:

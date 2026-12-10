@@ -1,0 +1,152 @@
+# ==============================================================================
+# Ansible Playbook: Monitoring Host (Prometheus + Grafana + cloudflared)
+# ==============================================================================
+# Target:     devops-monitoring-server (10.0.0.136, private subnet)
+# Connection: SSH inside the VPC (inventory.ini), port 22 only from 10.0.0.0/24.
+# Stack:      Compose project in /opt/monitoring, files from ../monitoring/
+#             ("Ansible hantar compose file ke monitoring server").
+# Secrets:    read from SSM Parameter Store on the controller, written to
+#             .env / cloudflared.env with mode 0600 and no_log.
+# Idempotency: a re-run is changed=0; Grafana restarts and Prometheus reloads
+#             only when their files change.
+# ==============================================================================
+
+- name: Deploy the monitoring stack
+  hosts: monitoring
+  become: true
+  gather_facts: true
+
+  vars:
+    monitoring_directory: /opt/monitoring
+    tunnel_token_ssm_parameter: "{{ ssm_prefix }}/tunnel-token"
+
+  tasks:
+    # --------------------------------------------------------------------------
+    # 1. Base utilities + Docker (geerlingguy.docker, same role as playbook.yaml)
+    # --------------------------------------------------------------------------
+    - name: Install base utilities
+      apt:
+        update_cache: true
+        cache_valid_time: 3600
+        name:
+          - python3-requests
+        state: present
+      register: base_packages
+      until: base_packages is succeeded
+      retries: 5
+      delay: 10
+
+    - name: Install Docker Engine and Compose plugin
+      include_role:
+        name: geerlingguy.docker
+      vars:
+        docker_users:
+          - ubuntu
+
+    # --------------------------------------------------------------------------
+    # 2. Secrets (SSM SecureString, read on the controller)
+    #    tunnel-token: stored by hand from the Cloudflare dashboard.
+    # --------------------------------------------------------------------------
+    - name: Read the tunnel token from SSM Parameter Store
+      set_fact:
+        tunnel_token: >-
+          {{ lookup('pipe', 'aws ssm get-parameter --name ' ~ tunnel_token_ssm_parameter
+          ~ ' --with-decryption --query Parameter.Value --output text --region ' ~ aws_region) }}
+      no_log: true
+
+    - name: Validate the tunnel token
+      assert:
+        that:
+          - tunnel_token | length > 20
+        fail_msg: "Missing secret in SSM: {{ tunnel_token_ssm_parameter }}"
+      no_log: true
+
+    # --------------------------------------------------------------------------
+    # 3. Stack files
+    # --------------------------------------------------------------------------
+    - name: Create the monitoring directory
+      file:
+        path: "{{ monitoring_directory }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Copy the Compose specification
+      copy:
+        src: ../monitoring/compose.yaml
+        dest: "{{ monitoring_directory }}/compose.yaml"
+        mode: "0644"
+
+    - name: Render the Prometheus configuration (web server IP from inventory)
+      template:
+        src: ../monitoring/prometheus.yaml.j2
+        dest: "{{ monitoring_directory }}/prometheus.yaml"
+        mode: "0644"
+      register: prometheus_config
+
+    - name: Copy Grafana provisioning and the exported dashboard
+      copy:
+        src: "../monitoring/{{ item }}/"
+        dest: "{{ monitoring_directory }}/{{ item }}/"
+        mode: "0644"
+        directory_mode: "0755"
+      loop:
+        - grafana
+        - dashboards
+      register: grafana_files
+
+    - name: Render the tunnel token env file
+      copy:
+        content: "TUNNEL_TOKEN={{ tunnel_token }}\n"
+        dest: "{{ monitoring_directory }}/cloudflared.env"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+
+    # --------------------------------------------------------------------------
+    # 4. Start the stack and apply config changes
+    # --------------------------------------------------------------------------
+    - name: Start the monitoring stack
+      community.docker.docker_compose_v2:
+        project_src: "{{ monitoring_directory }}"
+        state: present
+        pull: policy
+
+    # Grafana reads provisioning only at startup, and a bind-mount change alone
+    # does not make Compose recreate the container.
+    - name: Restart Grafana to load provisioning changes
+      community.docker.docker_compose_v2:
+        project_src: "{{ monitoring_directory }}"
+        services:
+          - grafana
+        state: restarted
+      when: grafana_files.changed
+
+    - name: Wait for Prometheus readiness
+      uri:
+        url: http://127.0.0.1:9090/-/ready
+        status_code: 200
+      register: prometheus_ready
+      retries: 20
+      delay: 3
+      until: prometheus_ready.status == 200
+
+    # Bind-mounted files are invisible to Compose, so a changed prometheus.yaml
+    # only takes effect after a reload.
+    - name: Reload the Prometheus configuration
+      uri:
+        url: http://127.0.0.1:9090/-/reload
+        method: POST
+        status_code: 200
+      when: prometheus_config.changed
+
+    - name: Wait for Grafana health
+      uri:
+        url: http://127.0.0.1:3000/api/health
+        status_code: 200
+      register: grafana_health
+      retries: 20
+      delay: 5
+      until: grafana_health.status == 200

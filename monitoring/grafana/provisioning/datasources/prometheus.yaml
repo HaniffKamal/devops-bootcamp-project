@@ -1,0 +1,16 @@
+# ==============================================================================
+# Grafana Datasource: Prometheus (provisioned from Git on startup)
+# ==============================================================================
+# uid "prometheus" is what monitoring/dashboards/web-node.json points at.
+# ==============================================================================
+
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
