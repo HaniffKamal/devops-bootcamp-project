@@ -67,3 +67,27 @@ module "github_deploy_iam" {
 
   depends_on = [module.github_oidc_provider]
 }
+
+# ---------- Plan role: terraform plan on pull requests (read-only) ----------
+module "github_plan_iam" {
+  source  = "terraform-aws-modules/iam/aws//modules/iam-role"
+  version = "~> 6.12"
+
+  name                    = "devops-github-plan-role-haniffkamal"
+  description             = "GitHub Actions: terraform plan on pull requests (read-only)"
+  use_name_prefix         = false
+  create_instance_profile = false
+
+  enable_github_oidc = true
+  oidc_subjects = [
+    "HaniffKamal@129153396/devops-bootcamp-project@1488674599:pull_request",
+    "HaniffKamal/devops-bootcamp-project:pull_request",
+  ]
+  oidc_audiences = ["sts.amazonaws.com"]
+
+  policies = {
+    readonly = "arn:aws:iam::aws:policy/ReadOnlyAccess"
+  }
+
+  depends_on = [module.github_oidc_provider]
+}

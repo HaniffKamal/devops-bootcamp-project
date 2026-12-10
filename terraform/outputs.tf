@@ -32,6 +32,11 @@ output "github_deploy_role_arn" {
   value       = module.github_deploy_iam.arn
 }
 
+output "github_plan_role_arn" {
+  description = "Read-only OIDC role assumed by terraform-plan.yaml on PRs (repo variable AWS_PLAN_ROLE_ARN)"
+  value       = module.github_plan_iam.arn
+}
+
 output "app_url" {
   description = "Public app URL (Cloudflare proxy, SSL Flexible)"
   value       = "https://web.${var.domain}"
