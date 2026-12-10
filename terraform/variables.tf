@@ -1,53 +1,50 @@
+# ==============================================================================
+# Input Variables: DevOps Bootcamp Final Project
+# ==============================================================================
+# Everything has a default, so an empty terraform.tfvars is valid.
+# Names, CIDRs and private IPs from the rubric are written in the .tf files.
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# Project identity
+# ------------------------------------------------------------------------------
+
 variable "aws_region" {
   description = "AWS region for every resource"
   type        = string
   default     = "ap-southeast-1"
 }
 
-variable "availability_zone" {
-  description = "Single AZ used by both subnets"
-  type        = string
-  default     = "ap-southeast-1a"
-}
-
-variable "nama" {
-  description = "Your name (lowercase, no spaces) — used in bucket/ECR/IAM names"
-  type        = string
-}
-
 variable "domain" {
-  description = "Apex domain you own (its DNS is managed by hand in Cloudflare)"
+  description = "Apex domain (DNS managed by hand in Cloudflare)"
   type        = string
+  default     = "haniffkamal.my"
 }
 
-variable "github_owner" {
-  description = "GitHub user/org that owns the project repo"
-  type        = string
-}
+# ------------------------------------------------------------------------------
+# Compute
+# ------------------------------------------------------------------------------
 
-variable "github_repo" {
-  description = "GitHub repository name"
+variable "key_name" {
+  description = "EC2 key pair imported by hand (aws ec2 import-key-pair)"
   type        = string
-  default     = "devops-bootcamp-project"
-}
-
-variable "create_github_oidc_provider" {
-  description = "false if token.actions.githubusercontent.com already exists in this AWS account"
-  type        = bool
-  default     = true
+  default     = "devops-final-haniffkamal"
 }
 
 variable "web_instance_type" {
-  type    = string
-  default = "t3.micro"
+  description = "devops-web-server instance type"
+  type        = string
+  default     = "t3.micro"
 }
 
 variable "controller_instance_type" {
-  type    = string
-  default = "t3.micro"
+  description = "devops-ansible-controller instance type"
+  type        = string
+  default     = "t3.small"
 }
 
 variable "monitoring_instance_type" {
-  type    = string
-  default = "t3.small"
+  description = "devops-monitoring-server instance type"
+  type        = string
+  default     = "t3.small"
 }

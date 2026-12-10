@@ -1,48 +1,43 @@
-output "web_public_ip" {
-  value = aws_eip.web.public_ip
-}
+# ==============================================================================
+# Outputs: values the next steps need (Cloudflare record, SSM sessions)
+# ==============================================================================
 
-output "web_instance_id" {
-  value = module.web_server.id
+output "web_public_ip" {
+  description = "Elastic IP of devops-web-server (Cloudflare web A record points here)"
+  value       = module.web_server.public_ip
 }
 
 output "controller_instance_id" {
-  value = module.ansible_controller.id
+  description = "devops-ansible-controller instance ID (aws ssm start-session --target)"
+  value       = module.ansible_controller.id
+}
+
+output "web_instance_id" {
+  description = "devops-web-server instance ID"
+  value       = module.web_server.id
 }
 
 output "monitoring_instance_id" {
-  value = module.monitoring_server.id
-}
-
-output "nat_public_ip" {
-  value = aws_eip.nat.public_ip
+  description = "devops-monitoring-server instance ID"
+  value       = module.monitoring_server.id
 }
 
 output "ecr_repository_url" {
-  value = aws_ecr_repository.app.repository_url
-}
-
-output "github_deploy_role_arn" {
-  value = aws_iam_role.github_deploy.arn
-}
-
-output "github_plan_role_arn" {
-  value = aws_iam_role.github_plan.arn
+  description = "Private ECR repository URL for the app image"
+  value       = aws_ecr_repository.app.repository_url
 }
 
 output "app_url" {
-  value = "https://${local.web_fqdn}"
+  description = "Public app URL (Cloudflare proxy, SSL Flexible)"
+  value       = "https://web.${var.domain}"
 }
 
 output "monitoring_url" {
-  value = "https://${local.monitoring_fqdn}"
+  description = "Grafana URL through the Cloudflare Tunnel"
+  value       = "https://monitoring.${var.domain}"
 }
 
 output "docs_url" {
-  value = "https://${local.docs_fqdn}"
-}
-
-output "grafana_admin_password" {
-  value     = random_password.grafana_admin.result
-  sensitive = true
+  description = "Project documentation on GitHub Pages"
+  value       = "https://docs.${var.domain}"
 }

@@ -1,30 +1,11 @@
+# ==============================================================================
+# Container Registry: private ECR devops-bootcamp/final-project-haniffkamal
+# ==============================================================================
+# The controller builds and pushes here; the web server pulls with its IAM role
+# ("Imej dibina dan ditolak ke private ECR, IAM role pada instance").
+# ==============================================================================
+
 resource "aws_ecr_repository" "app" {
-  name                 = local.ecr_repo_name
-  image_tag_mutability = "MUTABLE" # "latest" is re-pushed on every build
-  force_delete         = true
-
-  image_scanning_configuration {
-    scan_on_push = true
-  }
-
-  encryption_configuration {
-    encryption_type = "AES256"
-  }
-}
-
-resource "aws_ecr_lifecycle_policy" "app" {
-  repository = aws_ecr_repository.app.name
-
-  policy = jsonencode({
-    rules = [{
-      rulePriority = 1
-      description  = "Keep only the last 20 images"
-      selection = {
-        tagStatus   = "any"
-        countType   = "imageCountMoreThan"
-        countNumber = 20
-      }
-      action = { type = "expire" }
-    }]
-  })
+  name         = "devops-bootcamp/final-project-haniffkamal"
+  force_delete = true # lets terraform destroy remove it even when it holds images
 }

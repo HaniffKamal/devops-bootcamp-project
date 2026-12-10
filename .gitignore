@@ -14,7 +14,9 @@ crash.*.log
 *.tfplan
 tfplan
 plan.txt
-# keep .terraform.lock.hcl (provider pinning) and terraform.tfvars (no secrets in it)
+*.tfvars
+!*.tfvars.example
+# keep .terraform.lock.hcl (provider pinning); variables.tf has every default
 
 # ---- Ansible (installed from requirements.yml) ----
 ansible/roles/
@@ -34,6 +36,7 @@ AGENTS.md
 CLAUDE.md
 .claude/
 .agents/
+.commandcode/
 
 # ---- editor / OS ----
 .DS_Store

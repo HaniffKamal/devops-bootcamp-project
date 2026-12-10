@@ -1,5 +1,11 @@
-# Rules exactly as the rubric table. Port 22 rules stay because the rubric lists them,
-# but no instance has an SSH key and Ansible connects through SSM (bonus "tanpa port 22").
+# ==============================================================================
+# Security Groups: devops-public-sg and devops-private-sg
+# ==============================================================================
+# Rules exactly as the rubric table. Port 22 from 10.0.0.0/24 lets the Ansible
+# controller (10.0.0.135) SSH to the web and monitoring servers. 9100 is open
+# to the monitoring server (10.0.0.136/32) only.
+# ==============================================================================
+
 module "public_sg" {
   source  = "terraform-aws-modules/security-group/aws"
   version = "~> 6.0"
@@ -19,7 +25,7 @@ module "public_sg" {
     }
     node_exporter = {
       description = "node_exporter from monitoring server only"
-      cidr_ipv4   = "${local.monitoring_ip}/32"
+      cidr_ipv4   = "10.0.0.136/32"
       ip_protocol = "tcp"
       from_port   = 9100
       to_port     = 9100

@@ -1,8 +1,0 @@
----
-profile: moderate
-exclude_paths:
-  - roles/
-  - collections/
-  - inventory.ini
-skip_list:
-  - var-naming[no-role-prefix]

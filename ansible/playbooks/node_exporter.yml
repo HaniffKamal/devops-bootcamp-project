@@ -1,7 +1,0 @@
----
-# Rubric: "node_exporter dipasang pada web server"
-- name: Pasang node_exporter
-  hosts: web
-  become: true
-  roles:
-    - prometheus.prometheus.node_exporter
