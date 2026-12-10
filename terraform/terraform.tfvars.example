@@ -1,0 +1,19 @@
+# ==============================================================================
+# Terraform Variables: Local Overrides (EXAMPLE)
+# ==============================================================================
+# Copy to 'terraform.tfvars' and edit:
+#   cp terraform.tfvars.example terraform.tfvars
+#
+# Every value here already matches the default in variables.tf. Keep only the
+# values you actually want to change.
+# ==============================================================================
+
+# --- Project identity ---------------------------------------------------------
+aws_region = "ap-southeast-1"
+domain     = "haniffkamal.my"
+
+# --- Compute ------------------------------------------------------------------
+key_name                 = "devops-final-haniffkamal"
+web_instance_type        = "t3.micro"
+controller_instance_type = "t3.small"
+monitoring_instance_type = "t3.small"
