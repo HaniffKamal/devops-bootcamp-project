@@ -4,7 +4,8 @@ Infrastructure as Code on AWS with **Terraform**, configuration with **Ansible**
 Ansible controller over **SSH tunneled through SSM — no port 22**), the app shipped as a **Docker**
 image from a **private ECR**, monitoring with **Prometheus + Grafana**, and **Cloudflare** in front of
 everything.
-GitHub Actions publishes these docs to GitHub Pages.
+GitHub Actions checks every change (lint + a Terraform plan gate on pull requests), builds and deploys
+new images through the controller, and publishes these docs to GitHub Pages.
 
 ## Live URLs
 
@@ -33,7 +34,7 @@ GitHub Actions publishes these docs to GitHub Pages.
 │ │ NAT gateway · IGW                │◄─┼───┤  • prometheus · grafana · cloudflared  │ │
 │ └──────────────────────────────────┘  └───┴────────────────────────────────────────┘ │
 │  S3: devops-bootcamp-terraform-haniffkamal (state)   ECR: devops-bootcamp/final-project-haniffkamal │
-│  SSM Parameter Store: tunnel-token (stored by hand)                                                │
+│  SSM Parameter Store: ssh-private-key · tunnel-token (SecureString, stored by hand)                 │
 └──────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -63,7 +64,10 @@ opened to the internet for administration.
 │   ├── ec2.tf           # 3 servers, fixed private IPs, EIP for web
 │   ├── iam.tf           # one role per server (least privilege)
 │   ├── ecr.tf           # private ECR repository
+│   ├── github_oidc.tf   # GitHub OIDC provider + deploy role (main) + read-only plan role (PRs)
 │   ├── inventory.tf     # renders ansible/inventory.ini (IPs + instance IDs)
+│   ├── outputs.tf       # EIP, instance IDs, ECR URL, role ARNs, live URLs
+│   ├── terraform.tfvars.example # the variables you can override
 │   └── templates/       # controller-userdata.sh.tftpl, inventory.ini.tftpl
 ├── ansible/
 │   ├── ansible.cfg      # SSH-through-SSM connection settings, local roles/collections
@@ -75,7 +79,7 @@ opened to the internet for administration.
 │   └── monitoring.yaml  # monitoring server: Docker, secrets from SSM, Compose stack
 ├── monitoring/          # compose.yaml, prometheus.yaml.j2, Grafana provisioning, dashboards/
 ├── docs/screenshots/    # evidence screenshots used below
-└── .github/workflows/   # build-push-deploy.yaml, ci.yaml, pages.yaml
+└── .github/workflows/   # ci.yaml, terraform-plan.yaml, build-push-deploy.yaml, pages.yaml
 ```
 
 ## Step-by-step
@@ -99,6 +103,8 @@ export AWS_REGION=ap-southeast-1
   ```
 * **Tunnel token:** see step 5.
 
+Evidence: [01 · S3 state bucket](docs/screenshots/01-s3-backend.png)
+
 ### 2. Provision everything
 ```bash
 cd terraform
@@ -108,9 +114,11 @@ terraform apply
 terraform output
 ```
 Terraform creates the VPC, both security groups, the three servers with fixed IPs, per-server IAM
-roles and the ECR repository, and renders `ansible/inventory.ini`. The controller's user-data installs
+roles, the ECR repository and the GitHub OIDC roles, and renders `ansible/inventory.ini`. The controller's user-data installs
 Ansible, the AWS CLI and the SSM plugin, copies the SSH key from SSM to `/root/.ssh/id_ed25519`, and
 clones this repository.
+
+Evidence: [02 · VPC](docs/screenshots/02-vpc.png) · [03 · security groups](docs/screenshots/03-security-groups.png) · [04 · EC2](docs/screenshots/04-ec2.png)
 
 ### 3. Configure servers from the Ansible controller (not from the laptop)
 ```bash
@@ -125,19 +133,23 @@ ansible-playbook playbook.yaml deploy.yaml monitoring.yaml   # 2nd run: changed=
 The controller connects to `10.0.0.5` and `10.0.0.136` with SSH tunneled through SSM ("Ansible tanpa
 port 22"). `deploy.yaml` runs the image tag that CI pushed, so run these after the "Build, push &
 deploy" workflow has pushed that commit (or push the tag yourself). `monitoring.yaml` reads the
-Cloudflare tunnel token from SSM, so create the
-tunnel (step 5) before the first run.
+Cloudflare tunnel token from SSM, so create the tunnel (step 5) before the first run.
 
-What the three playbooks do:
-1. **playbook.yaml**: installs Docker with the `geerlingguy.docker` role on the web server and the controller, and installs node_exporter on the web server with `prometheus.prometheus.node_exporter`.
-2. **deploy.yaml**: on the controller, builds the image from `app/`, tags it with the git commit SHA and pushes it to private ECR. It skips the build if that tag already exists, which keeps the run idempotent. Then, on the web server, it pulls the image from ECR and runs it on port 80.
-3. **monitoring.yaml**: installs Docker on the monitoring server with the same role (so all three servers run Docker), reads the tunnel token and Grafana password from SSM, sends the files in `monitoring/` to `/opt/monitoring`, then starts Prometheus, Grafana and cloudflared with Docker Compose.
+What the playbooks do:
+1. **playbook.yaml**: installs Docker with the `geerlingguy.docker` role on the web server and the controller, sets up the ECR credential helper so Docker logs in to ECR with the instance IAM role, and installs node_exporter on the web server with `prometheus.prometheus.node_exporter`.
+2. **deploy.yaml**: on the web server, pulls the image tag from private ECR and runs it on port 80. The container is only recreated when the tag changes, so a re-run is `changed=0`.
+3. **monitoring.yaml**: installs Docker on the monitoring server with the same role (so all three servers run Docker), reads the tunnel token from SSM, sends the files in `monitoring/` to `/opt/monitoring`, then starts Prometheus, Grafana and cloudflared with Docker Compose.
+4. **build-push.yaml** (manual): builds the image from `app/` on the controller, tags it with the git commit SHA and pushes it to ECR with the controller's IAM role. It skips the build when that tag already exists. Normal releases are built by GitHub Actions instead (step 6).
+
+Evidence: [05 · first run](docs/screenshots/05-ansible-run1.png) · [06 · second run `changed=0`](docs/screenshots/06-ansible-idempotent.png) · [07 · image in ECR](docs/screenshots/07-ecr.png) · [08 · web app](docs/screenshots/08-web.png)
 
 ### 4. Monitoring
 * Prometheus scrapes `10.0.0.5:9100` (CPU, memory, disk from node_exporter). Port 9100 only accepts traffic from `10.0.0.136/32`.
 * `prometheus.yaml` (rendered from `monitoring/prometheus.yaml.j2`) is bind-mounted into the Prometheus container, and Grafana data is kept in the `grafana-data` volume.
-* Grafana is provisioned with a Prometheus data source and the *Web Server — Node Overview* dashboard. The exported dashboard JSON is in [`docs/grafana/`](docs/grafana/).
-* Grafana has no public port. It is reachable only through the Cloudflare Tunnel at monitoring.haniffkamal.my.
+* Grafana is provisioned with a Prometheus data source and the *Web Server — Node Overview* dashboard, loaded from the exported dashboard JSON [`monitoring/dashboards/web-node.json`](monitoring/dashboards/web-node.json).
+* Grafana has no public port. It is reachable only through the Cloudflare Tunnel at monitoring.haniffkamal.my. It starts with the default `admin` / `admin` login, and Grafana forces a new password at the first login.
+
+Evidence: [12 · Prometheus target up](docs/screenshots/12-prometheus-targets.png) · [13 · Grafana dashboard](docs/screenshots/13-grafana.png)
 
 ### 5. Cloudflare (dashboard)
 * **SSL/TLS → Overview → Flexible**: visitors use HTTPS to Cloudflare, and Cloudflare uses HTTP to the origin on port 80.
@@ -155,19 +167,40 @@ What the three playbooks do:
   `monitoring` CNAME → `<tunnel-id>.cfargotunnel.com` itself. The tunnel is outbound-only, so no inbound port is opened.
 * **DNS:** `docs` CNAME → `haniffkamal.github.io`, DNS only, so GitHub can issue the Pages certificate.
 
+Evidence: [09 · DNS records](docs/screenshots/09-cloudflare-dns.png) · [10 · SSL/TLS Flexible](docs/screenshots/10-cloudflare-ssl.png) · [11 · tunnel healthy](docs/screenshots/11-cloudflare-tunnel.png)
+
 ### 6. CI/CD (GitHub Actions)
 
 | Workflow | Trigger | What it does |
 |---|---|---|
 | `ci.yaml` | PR and push to main | `terraform fmt -check` + `validate`, `yamllint` + `ansible-playbook --syntax-check`, `hadolint`, and the app tests + build |
+| `terraform-plan.yaml` | PR to main | Runs `terraform plan` with a read-only OIDC role and posts the plan as a PR comment (**plan gate**) |
+| `build-push-deploy.yaml` | push to main (`app/**`, `ansible/**`) | Builds the image and pushes `:<sha>` and `:latest` to ECR, then uses SSM Run Command to make the controller run `ansible-playbook deploy.yaml --limit web` with the new tag |
 | `pages.yaml` | push to main (`README.md`, `docs/**`) | Publishes this README to GitHub Pages at docs.haniffkamal.my |
 
-No stored secrets: the deploy workflow authenticates with GitHub OIDC. Repository variables:
-`AWS_DEPLOY_ROLE_ARN` and `CONTROLLER_INSTANCE_ID`.
+The `main-protection` ruleset requires five checks to pass before a pull request can merge:
+`Terraform plan`, `Terraform fmt + validate`, `Ansible lint + syntax`, `Dockerfile lint (hadolint)` and
+`App tests`.
+
+No stored secrets: the workflows authenticate with GitHub OIDC. Repository variables:
+`AWS_DEPLOY_ROLE_ARN`, `AWS_PLAN_ROLE_ARN` and `CONTROLLER_INSTANCE_ID`.
+
+| Bonus | Where |
+|---|---|
+| "Ansible tanpa port 22" | `ansible.cfg`: SSH tunneled through SSM (step 3) |
+| "IAM least privilege setiap server" | `terraform/iam.tf`: one role per server |
+| "Push image ke ECR" | `build-push-deploy.yaml`, job *Build & push image to ECR* |
+| "Terbit image ke web server" | `build-push-deploy.yaml`, job *Deploy to web server (via Ansible controller + SSM)* |
+| "Format kod disemak" | `ci.yaml` |
+| "Plan gate pada PR" | `terraform-plan.yaml` + the `main-protection` ruleset |
+| "Pages guna domain sendiri" | `pages.yaml` → docs.haniffkamal.my |
+
+Evidence: [14 · Actions runs](docs/screenshots/14-actions.png) · [15 · plan gate on PR #6](docs/screenshots/15-plan-gate.png) · [16 · Pages](docs/screenshots/16-pages.png)
 
 ## Security design
 * **Ansible over SSM, no port 22:** the inventory's `ansible_host` is the instance ID and `ansible.cfg` tunnels SSH through `aws ssm start-session --document-name AWS-StartSSHSession`; the `22 ← 10.0.0.0/24` rule remains in the security groups because the rubric asks for it.
 * **Least-privilege IAM per server:** web pulls one ECR repo; the controller starts SSM sessions to the two targets, reads the project parameters and pushes the image; monitoring has SSM only. Web and monitoring explicitly deny reading the project parameters.
+* **No long-lived AWS keys in GitHub:** workflows use OIDC roles. The deploy role only works from `main`; the plan role is read-only and only works on pull requests.
 * **Secrets** (SSH key, tunnel token) are SecureStrings in SSM Parameter Store, stored by hand and read at run time. They are never committed.
 * **Terraform state** is kept in S3, with locking through an S3 lock file.
 
@@ -188,7 +221,8 @@ No stored secrets: the deploy workflow authenticates with GitHub OIDC. Repositor
 | 11 | Cloudflare Tunnel healthy | ![](docs/screenshots/11-cloudflare-tunnel.png) |
 | 12 | Prometheus target `10.0.0.5:9100` UP | ![](docs/screenshots/12-prometheus-targets.png) |
 | 13 | Grafana dashboard (CPU, memory, disk) | ![](docs/screenshots/13-grafana.png) |
-| 14 | GitHub Actions: pages run green | ![](docs/screenshots/14-actions.png) |
+| 14 | GitHub Actions: CI + Terraform plan runs green | ![](docs/screenshots/14-actions.png) |
+| 15 | Pull request #6: Terraform plan comment + 5 required checks | ![](docs/screenshots/15-plan-gate.png) |
 | 16 | GitHub Pages with custom domain | ![](docs/screenshots/16-pages.png) |
 
 ## Teardown
