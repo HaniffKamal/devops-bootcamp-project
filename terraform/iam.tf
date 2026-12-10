@@ -7,6 +7,8 @@
 #     the web server pulls it ("IAM role pada instance", no access keys).
 # ==============================================================================
 
+data "aws_caller_identity" "current" {}
+
 module "ec2_role" {
   source  = "terraform-aws-modules/iam/aws//modules/iam-role"
   version = "~> 6.11"
@@ -30,5 +32,13 @@ module "ec2_role" {
   policies = {
     ssm_managed_instance_core = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
     ecr_power_user            = "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryPowerUser"
+  }
+
+  create_inline_policy = true
+  inline_policy_permissions = {
+    ReadProjectSshPrivateKey = {
+      actions   = ["ssm:GetParameter"]
+      resources = ["arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter${var.ssm_prefix}/ssh-private-key"]
+    }
   }
 }

@@ -1,0 +1,18 @@
+---
+# ==============================================================================
+# Ansible Galaxy Requirements (pinned, validated with ansible-core 2.20.1)
+# ==============================================================================
+# Install on the controller:
+#   cd /opt/devops-bootcamp-project/ansible && ansible-galaxy install -r requirements.yaml
+# ==============================================================================
+roles:
+  - name: geerlingguy.docker
+    version: 8.0.1
+
+collections:
+  - name: community.docker      # docker_image_build/tag/push, docker_container, docker_compose_v2
+    version: 5.4.1
+  - name: community.general     # dependency of prometheus.prometheus
+    version: 14.1.0
+  - name: prometheus.prometheus # node_exporter role
+    version: 0.31.0

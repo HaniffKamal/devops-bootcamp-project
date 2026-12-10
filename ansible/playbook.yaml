@@ -1,0 +1,80 @@
+# ==============================================================================
+# Ansible Playbook: Host Setup (Docker + ECR login + node_exporter)
+# ==============================================================================
+# Run FROM the Ansible controller, never from the laptop ("Jalankan semua
+# konfigurasi dari Ansible controller, bukan dari laptop"):
+#   cd /opt/devops-bootcamp-project/ansible
+#   ansible-playbook playbook.yaml deploy.yaml
+# Targets:    web (10.0.0.5) + localhost (the controller itself)
+# Connection: SSH inside the VPC (inventory.ini), port 22 only from 10.0.0.0/24.
+# Idempotency: every task declares desired state; a re-run is changed=0.
+# ==============================================================================
+
+- name: Configure the web server and the Ansible controller
+  hosts: web:local
+  become: true
+  gather_facts: true
+
+  vars:
+    # Registry host only, e.g. <account-id>.dkr.ecr.ap-southeast-1.amazonaws.com
+    ecr_registry: "{{ ecr_repo_url.split('/') | first }}"
+
+  tasks:
+    # --------------------------------------------------------------------------
+    # 1. Base utilities
+    #    python3-requests: needed by the community.docker modules.
+    #    amazon-ecr-credential-helper: Docker logs in to ECR with the IAM role.
+    #    Retries stop a brief Ubuntu mirror error from failing the run.
+    # --------------------------------------------------------------------------
+    - name: Install base utilities
+      apt:
+        update_cache: true
+        cache_valid_time: 3600
+        name:
+          - python3-requests
+          - amazon-ecr-credential-helper
+        state: present
+      register: base_packages
+      until: base_packages is succeeded
+      retries: 5
+      delay: 10
+
+    # --------------------------------------------------------------------------
+    # 2. Docker Engine + Compose plugin (rubric: "Docker dipasang melalui role
+    #    Galaxy", geerlingguy.docker pinned in requirements.yaml)
+    # --------------------------------------------------------------------------
+    - name: Install Docker Engine and Compose plugin
+      include_role:
+        name: geerlingguy.docker
+      vars:
+        docker_users:
+          - ubuntu
+
+    # --------------------------------------------------------------------------
+    # 3. ECR login through the instance IAM role (no password stored anywhere)
+    # --------------------------------------------------------------------------
+    - name: Create the Docker config directory for root
+      file:
+        path: /root/.docker
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Use ecr-login for the private ECR registry
+      copy:
+        content: "{{ {'credHelpers': {ecr_registry: 'ecr-login'}} | to_nice_json }}\n"
+        dest: /root/.docker/config.json
+        owner: root
+        group: root
+        mode: "0600"
+
+- name: Install node_exporter on the web server
+  hosts: web
+  become: true
+  gather_facts: true
+
+  roles:
+    # Rubric: "node_exporter dipasang pada web server" (scraped on :9100 by
+    # Prometheus on 10.0.0.136; the SG admits only that /32)
+    - role: prometheus.prometheus.node_exporter

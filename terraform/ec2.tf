@@ -55,6 +55,12 @@ module "ansible_controller" {
   iam_instance_profile   = module.ec2_role.instance_profile_name
   key_name               = var.key_name
   root_block_device      = { size = 16 }
+  user_data = templatefile("${path.module}/templates/controller-userdata.sh.tftpl", {
+    repo_url                  = "https://github.com/HaniffKamal/devops-bootcamp-project.git"
+    ssh_private_key_parameter = "${var.ssm_prefix}/ssh-private-key"
+    aws_region                = var.aws_region
+  })
+  user_data_replace_on_change = false
 
   depends_on = [module.vpc]
 }
