@@ -75,7 +75,7 @@ opened to the internet for administration.
 │   └── monitoring.yaml  # monitoring server: Docker, secrets from SSM, Compose stack
 ├── monitoring/          # compose.yaml, prometheus.yaml.j2, Grafana provisioning, dashboards/
 ├── docs/screenshots/    # evidence screenshots used below
-└── .github/workflows/   # pages.yaml
+└── .github/workflows/   # build-push-deploy.yaml, ci.yaml, pages.yaml
 ```
 
 ## Step-by-step
@@ -159,9 +159,11 @@ What the three playbooks do:
 
 | Workflow | Trigger | What it does |
 |---|---|---|
+| `ci.yaml` | PR and push to main | `terraform fmt -check` + `validate`, `yamllint` + `ansible-playbook --syntax-check`, `hadolint`, and the app tests + build |
 | `pages.yaml` | push to main (`README.md`, `docs/**`) | Publishes this README to GitHub Pages at docs.haniffkamal.my |
 
-No repository secrets or variables are needed: the only workflow publishes the documentation.
+No stored secrets: the deploy workflow authenticates with GitHub OIDC. Repository variables:
+`AWS_DEPLOY_ROLE_ARN` and `CONTROLLER_INSTANCE_ID`.
 
 ## Security design
 * **Ansible over SSM, no port 22:** the inventory's `ansible_host` is the instance ID and `ansible.cfg` tunnels SSH through `aws ssm start-session --document-name AWS-StartSSHSession`; the `22 ← 10.0.0.0/24` rule remains in the security groups because the rubric asks for it.

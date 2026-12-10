@@ -1,0 +1,98 @@
+# ==============================================================================
+# Bonus: "Format kod disemak" — every PR and every push to main checks format
+# and lint for Terraform, Ansible, the Dockerfile and the app.
+# ==============================================================================
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TF_VERSION: 1.17.2
+
+jobs:
+  terraform:
+    name: Terraform fmt + validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: terraform fmt -check
+        run: terraform fmt -check -recursive -diff terraform
+
+      - name: terraform validate
+        working-directory: terraform
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+
+  ansible:
+    name: Ansible lint + syntax
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ansible
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install ansible-core and yamllint
+        run: pip install "ansible-core==2.20.1" yamllint boto3
+
+      - name: Install roles and collections
+        run: ansible-galaxy install -r requirements.yaml
+
+      - name: yamllint
+        run: yamllint -d relaxed --no-warnings playbook.yaml deploy.yaml build-push.yaml monitoring.yaml requirements.yaml ../monitoring
+
+      - name: ansible-playbook --syntax-check
+        run: ansible-playbook --syntax-check playbook.yaml deploy.yaml build-push.yaml monitoring.yaml
+
+  dockerfile:
+    name: Dockerfile lint (hadolint)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: hadolint/hadolint-action@v3.5.0
+        with:
+          dockerfile: app/Dockerfile
+
+  app:
+    name: App tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - run: npm ci
+      - run: npm test
+      - run: npm run test:unit
+      - run: npm run build
