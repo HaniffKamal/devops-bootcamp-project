@@ -31,6 +31,12 @@ variable "ssm_prefix" {
 # Compute
 # ------------------------------------------------------------------------------
 
+variable "key_name" {
+  description = "EC2 key pair imported by hand (aws ec2 import-key-pair)"
+  type        = string
+  default     = "devops-final-haniffkamal"
+}
+
 variable "web_instance_type" {
   description = "devops-web-server instance type"
   type        = string

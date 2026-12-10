@@ -2,9 +2,9 @@
 # ==============================================================================
 # First-boot setup for the Ansible controller (runs once via cloud-init)
 # ==============================================================================
-# Bootstrap layer only: Ansible, AWS CLI, SSM plugin and the repo clone.
-# Everything else is configured by Ansible (ansible/playbook.yaml), including
-# the SSM connection to the targets (no SSH key, no port 22).
+# Bootstrap layer only: Ansible, AWS CLI, SSM plugin, the SSH key from SSM and
+# the repo clone. Everything else is configured by Ansible (ansible/playbook.yaml),
+# and the playbooks reach the servers over SSH tunneled through SSM.
 set -euxo pipefail
 export HOME=/root
 export DEBIAN_FRONTEND=noninteractive
@@ -38,7 +38,20 @@ for bin in ansible ansible-playbook ansible-galaxy ansible-inventory ansible-con
   ln -sf "/opt/ansible-venv/bin/$bin" "/usr/local/bin/$bin"
 done
 
-# ---- 5. Project repo + Galaxy content ---------------------------------------
+# ---- 5. SSH key for the target servers (read from SSM with the instance role)
+install -d -m 0700 /root/.ssh
+for attempt in 1 2 3; do
+  aws ssm get-parameter \
+    --name "${ssh_private_key_parameter}" \
+    --with-decryption \
+    --region "${aws_region}" \
+    --query Parameter.Value \
+    --output text > /root/.ssh/id_ed25519 && break
+  sleep 10
+done
+chmod 0600 /root/.ssh/id_ed25519
+
+# ---- 6. Project repo + Galaxy content ---------------------------------------
 if [ ! -d /opt/devops-bootcamp-project/.git ]; then
   git clone "${repo_url}" /opt/devops-bootcamp-project
 fi
