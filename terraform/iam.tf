@@ -36,9 +36,12 @@ module "ec2_role" {
 
   create_inline_policy = true
   inline_policy_permissions = {
-    ReadProjectSshPrivateKey = {
-      actions   = ["ssm:GetParameter"]
-      resources = ["arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter${var.ssm_prefix}/ssh-private-key"]
+    ReadProjectSsmParameters = {
+      actions = ["ssm:GetParameter"]
+      resources = [
+        "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter${var.ssm_prefix}/ssh-private-key",
+        "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter${var.ssm_prefix}/tunnel-token",
+      ]
     }
   }
 }
