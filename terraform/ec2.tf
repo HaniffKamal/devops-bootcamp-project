@@ -33,7 +33,8 @@ module "web_server" {
   private_ip             = "10.0.0.5"
   create_security_group  = false
   vpc_security_group_ids = [module.public_sg.id]
-  iam_instance_profile   = aws_iam_instance_profile.this["web"].name
+  iam_instance_profile   = module.web_iam.instance_profile_name
+  key_name               = var.key_name
   root_block_device      = { size = 16 }
   create_eip             = true
   eip_tags               = { Name = "devops-web-eip" }
@@ -53,11 +54,13 @@ module "ansible_controller" {
   private_ip             = "10.0.0.135"
   create_security_group  = false
   vpc_security_group_ids = [module.private_sg.id]
-  iam_instance_profile   = aws_iam_instance_profile.this["controller"].name
+  iam_instance_profile   = module.controller_iam.instance_profile_name
+  key_name               = var.key_name
   root_block_device      = { size = 16 }
   user_data = templatefile("${path.module}/templates/controller-userdata.sh.tftpl", {
-    repo_url   = "https://github.com/HaniffKamal/devops-bootcamp-project.git"
-    aws_region = var.aws_region
+    repo_url                  = "https://github.com/HaniffKamal/devops-bootcamp-project.git"
+    ssh_private_key_parameter = "${var.ssm_prefix}/ssh-private-key"
+    aws_region                = var.aws_region
   })
   user_data_replace_on_change = false
 
@@ -76,7 +79,8 @@ module "monitoring_server" {
   private_ip             = "10.0.0.136"
   create_security_group  = false
   vpc_security_group_ids = [module.private_sg.id]
-  iam_instance_profile   = aws_iam_instance_profile.this["monitoring"].name
+  iam_instance_profile   = module.monitoring_iam.instance_profile_name
+  key_name               = var.key_name
   root_block_device      = { size = 16 }
 
   depends_on = [module.vpc]

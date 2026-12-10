@@ -12,8 +12,8 @@ resource "local_file" "ansible_inventory" {
     web_id        = module.web_server.id
     monitoring_ip = module.monitoring_server.private_ip
     monitoring_id = module.monitoring_server.id
+    ssh_user      = "ubuntu"
     region        = var.aws_region
-    bucket        = module.ansible_transfer_bucket.s3_bucket_id
     ssm_prefix    = var.ssm_prefix
     ecr_repo_name = aws_ecr_repository.app.name
     ecr_repo_url  = aws_ecr_repository.app.repository_url
